@@ -284,3 +284,5 @@ Word показывает заполненный протокол без авт�
 - Старый путь `%LOCALAPPDATA%\EndoHelper\updates\pending` остаётся fallback-вариантом, если в корне приложения пакета нет.
 - При старте приложение делает preflight-проверку, запускает `EndoHelperUpdater.exe`, завершает GUI и даёт updater-у применить пакет.
 - Автообновление намеренно блокируется для установки в `Program Files` и других protected paths, чтобы не провоцировать UAC на Windows 7 SP1.
+
+Публичный снимок ветки `agent/feat-compact-gastro18` для CI-сборки.
