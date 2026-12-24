@@ -1,0 +1,135 @@
+name: Win7 CI Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, 'release/v*', 'agent/feat-compact-workspace', 'agent/feat-compact-win7-x86-ci']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows ${{ matrix.arch }} build and smoke test
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ startsWith(github.ref, 'refs/heads/release/v') && fromJSON('["x64"]') || fromJSON('["x64", "x86"]') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.8.10 ${{ matrix.arch }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.8.10"
+          architecture: ${{ matrix.arch }}
+          cache: "pip"
+          cache-dependency-path: |
+            requirements-win7.txt
+            requirements-dev.txt
+
+      - name: Verify Python architecture
+        shell: pwsh
+        run: |
+          $expected = if ('${{ matrix.arch }}' -eq 'x86') { 32 } else { 64 }
+          $actual = [int](python -c "import struct; print(struct.calcsize('P') * 8)")
+          if ($actual -ne $expected) {
+            throw "Python architecture mismatch: expected $expected-bit, got $actual-bit."
+          }
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip==23.2.1
+          pip install -r requirements-dev.txt
+
+      - name: Run unit tests
+        shell: pwsh
+        run: python -m unittest discover -s tests
+
+      - name: Check compact workspace on Windows
+        if: startsWith(github.ref_name, 'agent/feat-compact-') && hashFiles('scripts/check_compact.py') != ''
+        run: python -X faulthandler -m scripts.check_compact
+
+      - name: Layout preview
+        if: always() && startsWith(github.ref_name, 'agent/feat-compact-') && hashFiles('compact-test/*.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Compact-preview-${{ matrix.arch }}
+          path: compact-test/*.png
+
+      - name: Build with PyInstaller
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -match '^release/v([0-9]+\.[0-9]+\.[0-9]+)$') {
+            $version = $Matches[1]
+            $source = (Resolve-Path 'endohelper/__init__.py').Path
+            $contents = [IO.File]::ReadAllText($source)
+            $contents = [regex]::Replace($contents, '(?m)^__version__ = "[^"]+"$', '__version__ = "' + $version + '"')
+            [IO.File]::WriteAllText($source, $contents, [Text.UTF8Encoding]::new($false))
+          }
+          python -m PyInstaller EndoHelper.spec --noconfirm --clean
+          if ($LASTEXITCODE) { throw 'Application build failed.' }
+          python -m PyInstaller EndoHelperUpdater.spec --noconfirm --clean
+          if ($LASTEXITCODE) { throw 'Updater build failed.' }
+          Copy-Item dist/EndoHelperUpdater.exe dist/EndoHelper/
+          if ($env:GITHUB_REF_NAME -like 'agent/feat-compact-*') {
+            Copy-Item scripts/compact_classic.cmd 'dist/EndoHelper/Классический вид.cmd'
+          }
+          python scripts/win7_spec_support.py dist/EndoHelper
+          if ($LASTEXITCODE) { throw 'SDK runtime verification failed.' }
+
+      - name: Install gastroscopy forms for Compact TEST 18
+        if: github.ref_name == 'agent/feat-compact-gastro18'
+        shell: pwsh
+        run: Copy-Item scripts/gastro_profile/* dist/EndoHelper/protocol_texts_gastroscopy/ -Force
+
+      - name: Smoke test built EXE
+        shell: pwsh
+        env:
+          ENDOHELPER_FEATURES: -engine_word_com
+        run: |
+          Copy-Item dist/EndoHelper dist/smoke -Recurse
+          ./scripts/smoke_exe.ps1 -ExePath "dist/smoke/EndoHelper.exe"
+          $updater = Start-Process dist/smoke/EndoHelperUpdater.exe -ArgumentList '--help' -PassThru
+          if (-not $updater.WaitForExit(15000)) {
+            Stop-Process -Id $updater.Id -Force
+            throw 'The bundled updater did not start correctly.'
+          }
+          if ($updater.ExitCode -ne 0) { throw 'The bundled updater exited with an error.' }
+
+      - name: Upload portable folder as ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: EndoHelper-win7-${{ matrix.arch }}
+          path: dist/EndoHelper/
+          if-no-files-found: error
+
+  prepare_release:
+    name: Prepare public release ZIPs
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v')
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.8.10'
+          architecture: x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: EndoHelper-win7-x64
+          path: dist/EndoHelper
+      - name: Prepare full build and incremental patch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: ./scripts/prepare_win7_release.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Public-release-ZIPs
+          path: dist/release/*.zip
+          if-no-files-found: error

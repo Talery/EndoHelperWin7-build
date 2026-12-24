@@ -1,0 +1,7 @@
+Норма - {
+[NORM_LUMEN] [NORM_CONTENT] Перистальтика обычная. [NORM_FOLDS] [NORM_MUCOSA] [NORM_PYLORUS]
+}
+
+Оперированный желудок - {
+Желудок оперирован. [NORM_CONTENT] [NORM_STUMP] [NORM_ANASTOMOSIS]
+}

@@ -1,0 +1,14 @@
+{
+  "modules": {
+    "эпит": {
+      "conclusion": "эпит",
+      "patches": [
+        {
+          "op": "insert_text",
+          "field": "",
+          "value": "эпит"
+        }
+      ]
+    }
+  }
+}

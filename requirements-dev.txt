@@ -1,0 +1,3 @@
+# Dev dependencies — extends production pins.
+-r requirements-win7.txt
+pytest>=7.0,<8.0

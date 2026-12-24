@@ -1,0 +1,7 @@
+# Python 3.8 / Windows 7 compatible pins (adjust if needed).
+pyinstaller==4.10
+pyinstaller-hooks-contrib==2022.2
+pywin32==227
+openpyxl==3.0.10
+ezodf==0.3.2
+lxml==4.9.3
